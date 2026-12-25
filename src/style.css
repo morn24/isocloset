@@ -54,8 +54,8 @@ h1 { font-size: 23px; font-weight: 800; letter-spacing: -.02em; }
 .card-more { position: absolute; right: 0; bottom: 0; width: 40px; height: 44px; display: grid; place-items: center; color: var(--ink2); }
 .pin { position: absolute; top: 7px; right: 7px; width: 26px; height: 26px; border-radius: 50%; background: var(--sun); color: var(--ink); display: grid; place-items: center; }
 .pin .icon { stroke-width: 3.2; }
-.card.pending .pic { opacity: .5; }
-.card.pending .card-text { color: var(--ink2); font-weight: 500; padding-right: 8px; }
+.card.pending .pic, .card.label .pic { opacity: .5; }
+.card.pending .card-text, .card.label .card-text { color: var(--ink2); font-weight: 500; padding-right: 8px; }
 .card.error .card-text { color: var(--red); padding-right: 8px; font-weight: 500; }
 .card-retry { padding: 0 10px 4px; display: flex; gap: 10px; font-size: 14px; flex-wrap: wrap; }
 

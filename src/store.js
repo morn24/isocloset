@@ -1,6 +1,6 @@
 import { signal, computed, effect } from '@preact/signals';
 import * as db from './db.js';
-import { analyze, readLabel, shrink, setProgressHandler } from './ai/client.js';
+import { analyze, readLabel, shrink, setProgressHandler, warmLabelReader } from './ai/client.js';
 import { ASK_BELOW } from './core/classify.js';
 import { slotOf, typeOf } from './core/taxonomy.js';
 import { materialFrom, compositionText } from './core/label-text.js';
@@ -45,7 +45,8 @@ setProgressHandler((p) => { modelProgress.value = p; });
 
 export async function init() {
   const [a, b, c] = await Promise.all([db.all('items'), db.all('outfits'), db.all('settings')]);
-  items.value = a.sort((x, y) => y.createdAt - x.createdAt);
+  // 라벨을 읽다가 앱이 닫혔으면 처음부터 다시 한다.
+  items.value = a.map((i) => (i.status === 'label' ? { ...i, status: 'pending' } : i)).sort((x, y) => y.createdAt - x.createdAt);
   outfits.value = b.sort((x, y) => y.createdAt - x.createdAt);
   if (c[0]) settings.value = c[0];
   loaded.value = true;
@@ -94,7 +95,7 @@ async function pump() {
   try {
     let next;
     while ((next = items.value.filter((i) => i.status === 'pending').sort((a, b) => a.createdAt - b.createdAt)[0])) {
-      try { await finish(next, await analyze(next.photo)); } catch (e) {
+      try { await finish(next, await analyze(next.photo)); warmLabelReader(); } catch (e) {
         console.error(e);
         if (latest(next.id)) await save({ ...next, status: 'error', error: navigator.onLine ? '분석하지 못했어요' : '인터넷에 연결되면 다시 시도해 주세요' });
       }
@@ -102,21 +103,31 @@ async function pump() {
   } finally { busy = false; }
 }
 
+// 같은 때 올린 사진 중 라벨 바로 앞에 찍은 옷
+const beforeLabel = (item) => items.value.filter((i) => i.batch === item.batch && i.status === 'ready' && i.createdAt < item.createdAt).sort((a, b) => b.createdAt - a.createdAt)[0];
+
 async function finish(item, r) {
   if (!latest(item.id)) return; // 분석하는 사이에 지운 사진
-  if (r.labelP > 0.85) {
-    // 옷 다음에 라벨을 찍었으면 새 옷으로 넣지 않고 앞 옷의 정보로 쓴다.
-    const prev = items.value.filter((i) => i.batch === item.batch && i.status === 'ready' && i.createdAt < item.createdAt).sort((a, b) => b.createdAt - a.createdAt)[0];
-    const label = prev && (await readLabel(item.photo).catch(() => null));
-    if (label && (label.size || label.composition.length)) {
-      await applyLabel(prev.id, label, item.photo);
-      items.value = items.value.filter((i) => i.id !== item.id);
-      await db.del('items', item.id);
-      say('라벨 사진을 바로 앞 옷에 붙였어요.', { label: '따로 두기', run: () => save(readyItem({ ...item }, r)) });
-      return;
-    }
+  const prev = r.labelP > 0.85 && beforeLabel(item);
+  if (!prev) return save(readyItem(item, r));
+  await save({ ...item, status: 'label' });
+  attachLabel(item, r, prev.id); // 기다리지 않는다. 글자를 읽는 동안 다른 사진을 계속 정리한다.
+}
+
+// 옷 다음에 라벨을 찍었으면 새 옷으로 넣지 않고 앞 옷의 정보로 쓴다.
+async function attachLabel(item, r, prevId) {
+  let label;
+  try { label = await readLabel(item.photo); } catch (e) {
+    console.error(e);
+    if (latest(item.id)) await save({ ...item, status: 'error', error: '라벨을 읽지 못했어요' });
+    return;
   }
-  await save(readyItem(item, r));
+  if (!latest(item.id)) return;
+  if (!latest(prevId) || (!label.size && !label.composition.length)) return save(readyItem(item, r));
+  await applyLabel(prevId, label, item.photo);
+  items.value = items.value.filter((i) => i.id !== item.id);
+  await db.del('items', item.id);
+  say('라벨 사진을 바로 앞 옷에 붙였어요.', { label: '따로 두기', run: () => save(readyItem({ ...item }, r)) });
 }
 
 const readyItem = (item, r) => ({

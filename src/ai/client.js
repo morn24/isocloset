@@ -40,14 +40,18 @@ export async function shrink(file, max = 900) {
 }
 
 let ocr;
+// 글자 읽기 파일(약 8MB)을 미리 받아 둔다. 실패해도 라벨을 읽을 때 다시 시도한다.
+export const warmLabelReader = () => { startOcr().catch(() => {}); };
+const startOcr = () => (ocr ??= (async () => {
+  const { createWorker } = await import('tesseract.js');
+  const base = new URL('./ocr/', document.baseURI).href;
+  return createWorker(['kor', 'eng'], 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base, workerBlobURL: false });
+})().catch((e) => { ocr = null; throw e; }));
+
+const within = (ms, p) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('시간 초과')), ms); p.then(ok, no).finally(() => clearTimeout(t)); });
+
 export async function readLabel(file) {
-  ocr ??= (async () => {
-    const { createWorker } = await import('tesseract.js');
-    const base = new URL('./ocr/', document.baseURI).href;
-    return createWorker(['kor', 'eng'], 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base, workerBlobURL: false });
-  })().catch((e) => { ocr = null; throw e; });
-  const w = await ocr;
-  const big = await shrink(file, 1600);
-  const { data } = await w.recognize(big);
+  const w = await within(60000, startOcr());
+  const { data } = await within(40000, w.recognize(await shrink(file, 1600)));
   return { ...parseLabel(data.text), text: data.text };
 }

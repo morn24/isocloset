@@ -97,7 +97,7 @@ function Progress() {
 function Card({ item: i, onEdit }) {
   if (i.status !== 'ready') return (
     <li class={`card ${i.status}`}>
-      <div class="card-main"><span class="card-pic"><Pic item={i} /></span><span class="card-text">{i.status === 'error' ? i.error : '정리하는 중'}</span></div>
+      <div class="card-main"><span class="card-pic"><Pic item={i} /></span><span class="card-text">{{ error: i.error, label: '라벨 읽는 중' }[i.status] ?? '정리하는 중'}</span></div>
       {i.status === 'error' && <div class="card-retry"><button class="link" onClick={() => retry(i.id)}>다시 시도</button><button class="link" onClick={() => remove(i.id)}>지우기</button></div>}
     </li>
   );
